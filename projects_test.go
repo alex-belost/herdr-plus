@@ -7,7 +7,9 @@
 package main
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 )
 
@@ -29,5 +31,49 @@ func TestIsInsideGitWorkTree(t *testing.T) {
 	}
 	if !isInsideGitWorkTree(repo) {
 		t.Fatalf("expected %s to be inside a git work tree", repo)
+	}
+}
+
+// TestResolveTabDirs confirms the pre-flight every layout runs: a tab without a
+// working_dir resolves to nothing (it inherits the workspace's), a relative one
+// is anchored to the base directory, and a directory that does not exist fails
+// the whole layout before a single tab is created.
+func TestResolveTabDirs(t *testing.T) {
+	base := t.TempDir()
+	nested := filepath.Join(base, "api")
+	if err := os.Mkdir(nested, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	dirs, err := resolveTabDirs(base, []ProjectTab{
+		{Name: "shell"},
+		{Name: "api", WorkingDir: "./api"},
+		{Name: "root", WorkingDir: base},
+	})
+	if err != nil {
+		t.Fatalf("resolveTabDirs returned error: %v", err)
+	}
+	if dirs[0] != "" {
+		t.Fatalf("tab without working_dir = %q, want empty", dirs[0])
+	}
+	if dirs[1] != nested {
+		t.Fatalf("relative working_dir = %q, want %q", dirs[1], nested)
+	}
+	if dirs[2] != base {
+		t.Fatalf("absolute working_dir = %q, want %q", dirs[2], base)
+	}
+
+	missing := []ProjectTab{{Name: "docs", WorkingDir: "./not-here"}}
+	if _, err := resolveTabDirs(base, missing); err == nil {
+		t.Fatal("expected an error for a working_dir that does not exist")
+	}
+
+	// A file is not a directory a pane can start in.
+	file := filepath.Join(base, "notes.md")
+	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	if _, err := resolveTabDirs(base, []ProjectTab{{Name: "notes", WorkingDir: file}}); err == nil {
+		t.Fatal("expected an error for a working_dir that is a file")
 	}
 }

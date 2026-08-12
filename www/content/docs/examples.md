@@ -239,6 +239,31 @@ ratio = 0.35      # and narrower than it — `make api` keeps 65%
 name = "shell"   # an empty terminal to poke around in
 ```
 
+### One workspace spanning two repos
+
+A tab may point at a directory of its own, so a workspace can hold the app and
+the config repo it is deployed with. A relative `working_dir` is resolved against
+the project's.
+
+```toml
+# dotfiles.toml
+name = "Config"
+description = "dotfiles, Neovim config, and the install scripts"
+working_dir = "~/dotfiles"
+
+[[tabs]]
+name = "dotfiles"        # the project's own directory
+
+[[tabs]]
+name = "nvim"
+working_dir = "~/.config/nvim"   # another repo entirely
+command = "nvim ."
+
+[[tabs]]
+name = "scripts"
+working_dir = "./scripts"        # ~/dotfiles/scripts
+```
+
 ### A minimal project using `~`
 
 `working_dir` expands a leading `~`; omit it entirely and it defaults to your

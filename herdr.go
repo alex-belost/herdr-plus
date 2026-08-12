@@ -112,8 +112,9 @@ func (c *herdrClient) worktreeCreate(cwd, branch string, focus bool) error {
 
 // paneSplitParams builds the pane.split payload. A zero ratio is omitted so herdr
 // applies its own even split; any other value is the share of the space the target
-// pane keeps.
-func paneSplitParams(targetPaneID, direction string, ratio float64, focus bool) map[string]any {
+// pane keeps. A blank cwd is omitted too, leaving the new pane to inherit the
+// directory of the pane it splits off.
+func paneSplitParams(targetPaneID, direction string, ratio float64, cwd string, focus bool) map[string]any {
 	params := map[string]any{
 		"target_pane_id": targetPaneID,
 		"direction":      direction,
@@ -122,21 +123,25 @@ func paneSplitParams(targetPaneID, direction string, ratio float64, focus bool) 
 	if ratio > 0 {
 		params["ratio"] = ratio
 	}
+	if dir := strings.TrimSpace(cwd); dir != "" {
+		params["cwd"] = dir
+	}
 	return params
 }
 
 // paneSplit splits the target pane in the given direction ("down" for a new pane
 // beneath it, "right" for one beside it), creating a new pane, and returns the
 // new pane's id. ratio is the share of the space the target pane keeps, zero for
-// an even split. When focus is true the new pane becomes the focused pane (the
-// socket API does not focus new panes by default).
-func (c *herdrClient) paneSplit(targetPaneID, direction string, ratio float64, focus bool) (string, error) {
+// an even split. cwd is the directory the new pane starts in, blank to inherit
+// the target pane's. When focus is true the new pane becomes the focused pane
+// (the socket API does not focus new panes by default).
+func (c *herdrClient) paneSplit(targetPaneID, direction string, ratio float64, cwd string, focus bool) (string, error) {
 	var out struct {
 		Pane struct {
 			PaneID string `json:"pane_id"`
 		} `json:"pane"`
 	}
-	err := c.call("pane.split", paneSplitParams(targetPaneID, direction, ratio, focus), &out)
+	err := c.call("pane.split", paneSplitParams(targetPaneID, direction, ratio, cwd, focus), &out)
 	if err != nil {
 		return "", err
 	}
@@ -399,11 +404,26 @@ func (c *herdrClient) workspaceCreate(cwd, label string, focus bool) (workspaceI
 	return out.Workspace.WorkspaceID, out.Tab.TabID, out.RootPane.PaneID, nil
 }
 
+// tabCreateParams builds the tab.create payload. A blank cwd is omitted so the
+// new tab's root pane opens in the workspace's own directory.
+func tabCreateParams(workspaceID, label, cwd string, focus bool) map[string]any {
+	params := map[string]any{
+		"workspace_id": workspaceID,
+		"label":        label,
+		"focus":        focus,
+	}
+	if dir := strings.TrimSpace(cwd); dir != "" {
+		params["cwd"] = dir
+	}
+	return params
+}
+
 // tabCreate adds a tab to an existing workspace and returns the new tab's id and
-// its root pane's id. focus controls whether the new tab is brought to the front
-// — a project's later tabs are created with focus=false so the first tab stays
-// active while the rest spin up behind it.
-func (c *herdrClient) tabCreate(workspaceID, label string, focus bool) (tabID, paneID string, err error) {
+// its root pane's id. cwd is the directory the tab's root pane starts in, blank
+// for the workspace's own. focus controls whether the new tab is brought to the
+// front — a project's later tabs are created with focus=false so the first tab
+// stays active while the rest spin up behind it.
+func (c *herdrClient) tabCreate(workspaceID, label, cwd string, focus bool) (tabID, paneID string, err error) {
 	var out struct {
 		Tab struct {
 			TabID string `json:"tab_id"`
@@ -412,11 +432,7 @@ func (c *herdrClient) tabCreate(workspaceID, label string, focus bool) (tabID, p
 			PaneID string `json:"pane_id"`
 		} `json:"root_pane"`
 	}
-	err = c.call("tab.create", map[string]any{
-		"workspace_id": workspaceID,
-		"label":        label,
-		"focus":        focus,
-	}, &out)
+	err = c.call("tab.create", tabCreateParams(workspaceID, label, cwd, focus), &out)
 	if err != nil {
 		return "", "", err
 	}

@@ -119,6 +119,31 @@ name = "terminal"   # no command — just an empty shell
 Tabs open in file order. The first tab reuses the workspace's root tab; the rest
 are created behind it. A tab with no `command` is just an empty shell.
 
+### A tab in another directory
+
+A tab may set its own `working_dir` — every pane in that tab starts there instead
+of in the project's directory. A relative path is resolved against the project's
+`working_dir`, so `"./scripts"` means what it reads like; `~` and `$VARS` expand
+the same way they do for the project:
+
+```toml
+working_dir = "~/dotfiles"
+
+[[tabs]]
+name = "dotfiles"                # ~/dotfiles
+
+[[tabs]]
+name = "LazyVim"
+working_dir = "~/.config/nvim"   # absolute
+
+[[tabs]]
+name = "scripts"
+working_dir = "./scripts"        # ~/dotfiles/scripts
+```
+
+A tab pointed at a directory that does not exist fails the open with a clear
+error, before any tab is created.
+
 ### Opening by name (headless)
 
 The picker is interactive, but a project can also be opened directly — no browser,

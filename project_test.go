@@ -320,3 +320,46 @@ func TestExpandedWorkingDir(t *testing.T) {
 		}
 	}
 }
+
+// TestTabResolvedWorkingDir confirms a tab's own working_dir: an unset one stays
+// empty (the tab inherits the workspace's directory), ~ and $VARS expand, an
+// absolute path is taken as-is, and a relative one is anchored to the base
+// directory rather than to wherever the process runs.
+func TestTabResolvedWorkingDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	base := filepath.Join(home, "projects", "app")
+
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"unset", "", ""},
+		{"whitespace", "   ", ""},
+		{"home", "~", home},
+		{"under home", "~/code/x", filepath.Join(home, "code", "x")},
+		{"env var", "$HOME/code/y", filepath.Join(home, "code", "y")},
+		{"absolute", "/srv/abs", filepath.Clean("/srv/abs")},
+		{"base itself", "./", base},
+		{"under base", "./api", filepath.Join(base, "api")},
+		{"beside base", "../other", filepath.Join(home, "projects", "other")},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := ProjectTab{Name: "t", WorkingDir: c.in}.resolvedWorkingDir(base)
+			if err != nil {
+				t.Fatalf("resolvedWorkingDir(%q) returned error: %v", c.in, err)
+			}
+			want := c.want
+			if want != "" {
+				want = filepath.Clean(want)
+			}
+			if got != want {
+				t.Fatalf("resolvedWorkingDir(%q) = %q, want %q", c.in, got, want)
+			}
+		})
+	}
+}

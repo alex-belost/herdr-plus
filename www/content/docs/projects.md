@@ -104,9 +104,47 @@ order. Each tab has:
 - `name` — **required**, the tab's label.
 - `command` — optional. The startup command, run as if typed at the prompt. A
   tab with no `command` (and no panes) is just an empty shell.
+- `working_dir` — optional. The directory this tab's panes start in, overriding
+  the project's — see [A tab in another directory](#a-tab-in-another-directory).
 
 The first tab reuses the workspace's root tab (it's renamed to the tab's name);
 every later tab is created behind it.
+
+## A tab in another directory
+
+A project is rooted at one `working_dir`, but a single tab may belong somewhere
+else — the config repo beside the project, a sibling service, a scripts folder.
+Give that tab its own `working_dir` and **every pane in it** starts there:
+
+```toml
+name = "Config"
+working_dir = "~/dotfiles"
+
+[[tabs]]
+name = "dotfiles"                # ~/dotfiles — the project's own directory
+
+[[tabs]]
+name = "LazyVim"
+working_dir = "~/.config/nvim"   # absolute
+
+[[tabs]]
+name = "scripts"
+working_dir = "./scripts"        # relative → ~/dotfiles/scripts
+```
+
+The path resolves the way the project's `working_dir` does — a leading `~` expands
+to your home directory and `$VARS` are expanded from your environment — with one
+addition: a **relative** path is anchored to the project's `working_dir`, not to
+wherever herdr-plus happens to be running. So `"./api"` and `"../other-repo"` mean
+what they read like.
+
+Tabs that set no `working_dir` are untouched: they open in the project's
+directory, exactly as before.
+
+> **Important:** Every tab's directory is resolved and checked *before* the first
+> tab is created. A tab pointed at a folder that does not exist on this machine
+> fails the open with `tab "X": working directory does not exist: …` — an error
+> rather than a half-built workspace or a tab quietly opening somewhere else.
 
 ## Split panes within a tab
 

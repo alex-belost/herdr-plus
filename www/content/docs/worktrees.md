@@ -95,6 +95,11 @@ The `[[tabs]]` format is identical to a project's. A tab can run a single
 [Split panes within a tab](../projects/#split-panes-within-a-tab) for the full
 vocabulary.
 
+A tab may also set its own `working_dir`, exactly as in a project. Here the base
+a relative path resolves against is the **worktree's checkout**, not the main
+repository — so `working_dir = "./web"` lands inside the worktree you just
+created.
+
 ## When nothing matches
 
 Every worktree creation fires the event, but if no layout matches the repo,

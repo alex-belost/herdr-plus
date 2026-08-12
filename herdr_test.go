@@ -55,7 +55,7 @@ func TestPaneSplitParams(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := paneSplitParams("w1:p1", SplitRight, c.ratio, false)
+			got := paneSplitParams("w1:p1", SplitRight, c.ratio, "", false)
 			if got["target_pane_id"] != "w1:p1" {
 				t.Fatalf("target_pane_id = %v, want w1:p1", got["target_pane_id"])
 			}
@@ -71,6 +71,70 @@ func TestPaneSplitParams(t *testing.T) {
 			}
 			if ok && ratio != c.ratio {
 				t.Fatalf("ratio = %v, want %v", ratio, c.ratio)
+			}
+		})
+	}
+}
+
+// TestPaneSplitCwdParam confirms a pane.split only carries cwd when the caller
+// asked for one; without it the new pane inherits the split pane's directory.
+func TestPaneSplitCwdParam(t *testing.T) {
+	cases := []struct {
+		name    string
+		cwd     string
+		want    string
+		wantKey bool
+	}{
+		{"unset", "", "", false},
+		{"whitespace", "  \t", "", false},
+		{"trimmed", "  /srv/api  ", "/srv/api", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := paneSplitParams("w1:p1", SplitDown, 0, c.cwd, false)
+			cwd, ok := got["cwd"]
+			if ok != c.wantKey {
+				t.Fatalf("cwd key present = %v, want %v (params=%v)", ok, c.wantKey, got)
+			}
+			if ok && cwd != c.want {
+				t.Fatalf("cwd = %v, want %q", cwd, c.want)
+			}
+		})
+	}
+}
+
+// TestTabCreateParams confirms the tab.create contract: workspace, label and
+// focus always ride along, while a blank cwd is omitted so the tab opens in the
+// workspace's own directory.
+func TestTabCreateParams(t *testing.T) {
+	cases := []struct {
+		name    string
+		cwd     string
+		want    string
+		wantKey bool
+	}{
+		{"unset", "", "", false},
+		{"whitespace", "   ", "", false},
+		{"trimmed", "  /srv/docs  ", "/srv/docs", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := tabCreateParams("w1", "docs", c.cwd, false)
+			if got["workspace_id"] != "w1" {
+				t.Fatalf("workspace_id = %v, want w1", got["workspace_id"])
+			}
+			if got["label"] != "docs" {
+				t.Fatalf("label = %v, want docs", got["label"])
+			}
+			if got["focus"] != false {
+				t.Fatalf("focus = %v, want false", got["focus"])
+			}
+			cwd, ok := got["cwd"]
+			if ok != c.wantKey {
+				t.Fatalf("cwd key present = %v, want %v (params=%v)", ok, c.wantKey, got)
+			}
+			if ok && cwd != c.want {
+				t.Fatalf("cwd = %v, want %q", cwd, c.want)
 			}
 		})
 	}

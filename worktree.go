@@ -286,7 +286,18 @@ func runOnWorktreeEvent(_ []string) {
 		return
 	}
 
-	if err := layoutTabs(client, ev.WorkspaceID, ev.RootTabID, ev.RootPaneID, layout.Tabs); err != nil {
+	// The checkout is the base a tab's own working_dir resolves against, so a
+	// relative one lands inside this worktree rather than the main checkout. The
+	// payload always carries it; falling back to the root pane's own directory
+	// keeps a relative working_dir meaningful if it ever does not.
+	base := ev.CheckoutPath
+	if base == "" {
+		if root, err := client.paneGet(ev.RootPaneID); err == nil {
+			base = root.Cwd
+		}
+	}
+
+	if err := layoutTabs(client, ev.WorkspaceID, ev.RootTabID, ev.RootPaneID, base, layout.Tabs); err != nil {
 		errExit("apply worktree layout:", err)
 	}
 

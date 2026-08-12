@@ -55,11 +55,33 @@ func (p ProjectPane) splitRatio() float64 {
 // created. Name is the tab's label. A tab is authored in one of two forms: the
 // single-pane shorthand sets Command directly; a split tab instead lists
 // [[tabs.panes]] (up to maxPanesPerTab of them). A tab with neither is an empty
-// terminal.
+// terminal. WorkingDir opens the tab somewhere other than the workspace's own
+// directory; every pane in the tab starts there.
 type ProjectTab struct {
-	Name    string        `toml:"name"`
-	Command string        `toml:"command"`
-	Panes   []ProjectPane `toml:"panes"`
+	Name       string        `toml:"name"`
+	Command    string        `toml:"command"`
+	WorkingDir string        `toml:"working_dir"`
+	Panes      []ProjectPane `toml:"panes"`
+}
+
+// resolvedWorkingDir returns the directory this tab's panes should start in,
+// resolved against base — the workspace's own directory (a project's working_dir,
+// or a worktree's checkout path). A relative path is anchored to base rather than
+// to wherever the plugin process happens to run, so "./scripts" means what it
+// reads like. An empty result means the tab set no directory of its own and
+// should simply inherit the workspace's.
+func (t ProjectTab) resolvedWorkingDir(base string) (string, error) {
+	if strings.TrimSpace(t.WorkingDir) == "" {
+		return "", nil
+	}
+	dir, err := expandUserPath(t.WorkingDir)
+	if err != nil {
+		return "", err
+	}
+	if filepath.IsAbs(dir) {
+		return dir, nil
+	}
+	return filepath.Clean(filepath.Join(base, dir)), nil
 }
 
 // effectivePanes returns the tab's panes in creation order, normalizing the two
@@ -235,33 +257,44 @@ func validateTabs(label, source string, tabs []ProjectTab) error {
 	return nil
 }
 
-// expandedWorkingDir resolves the project's working directory to an absolute
-// path, expanding a leading ~ to the home directory and any $VARS in the path.
-// An empty working_dir defaults to the user's home directory, so a minimal
-// project still opens somewhere sensible.
+// expandUserPath resolves a configured directory, expanding a leading ~ to the
+// home directory and any $VARS in the path. It is the shared half of every
+// directory a config can name — a project's working_dir and a tab's.
 //
 // Home comes from os.UserHomeDir (USERPROFILE on Windows, HOME elsewhere), and
 // the result is filepath.Clean'd so a config written with forward slashes lands
 // on native separators — both so this works on Windows. Only $VAR / ${VAR}
 // syntax is expanded (os.ExpandEnv), not Windows %VAR%; document that for users.
-func (p Project) expandedWorkingDir() (string, error) {
-	dir := strings.TrimSpace(p.WorkingDir)
+// A relative path stays relative: anchoring it is the caller's business.
+func expandUserPath(path string) (string, error) {
+	dir := strings.TrimSpace(path)
+	if dir != "~" && !strings.HasPrefix(dir, "~/") {
+		return filepath.Clean(os.ExpandEnv(dir)), nil
+	}
 
 	home, err := os.UserHomeDir()
-	needsHome := dir == "" || dir == "~" || strings.HasPrefix(dir, "~/")
-	if err != nil && needsHome {
-		// Only a fatal problem when the path actually references home; an absolute
-		// or relative working_dir resolves fine without it.
-		return "", fmt.Errorf("resolve home directory for working_dir %q: %w", p.WorkingDir, err)
+	if err != nil {
+		return "", fmt.Errorf("resolve home directory for %q: %w", path, err)
 	}
-
-	if dir == "" || dir == "~" {
+	if dir == "~" {
 		return home, nil
 	}
-	if strings.HasPrefix(dir, "~/") {
-		dir = filepath.Join(home, dir[2:])
+	return filepath.Clean(os.ExpandEnv(filepath.Join(home, dir[2:]))), nil
+}
+
+// expandedWorkingDir resolves the project's working directory to an absolute
+// path. An empty working_dir defaults to the user's home directory, so a minimal
+// project still opens somewhere sensible; everything else is expandUserPath's
+// job.
+func (p Project) expandedWorkingDir() (string, error) {
+	if strings.TrimSpace(p.WorkingDir) == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("resolve home directory for working_dir %q: %w", p.WorkingDir, err)
+		}
+		return home, nil
 	}
-	return filepath.Clean(os.ExpandEnv(dir)), nil
+	return expandUserPath(p.WorkingDir)
 }
 
 // displayWorkingDir resolves the working directory for UI contexts that have no

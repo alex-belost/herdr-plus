@@ -105,13 +105,22 @@ func openProject(client *herdrClient, p Project) error {
 		return fmt.Errorf("working directory does not exist: %s", dir)
 	}
 
+	// Check the tabs' own directories while nothing exists yet, so a project with
+	// one bad path fails outright instead of leaving an empty workspace behind.
+	// layoutTabs runs the same check for the worktree path, whose workspace herdr
+	// has already created by the time we are called.
+	if _, err := resolveTabDirs(dir, p.Tabs); err != nil {
+		return err
+	}
+
 	ws, rootTab, rootPane, err := client.workspaceCreate(dir, p.Name, true)
 	if err != nil {
 		return fmt.Errorf("create workspace: %w", err)
 	}
 
-	// Lay the project's tabs into the new workspace.
-	return layoutTabs(client, ws, rootTab, rootPane, p.Tabs)
+	// Lay the project's tabs into the new workspace. The project's directory is
+	// the base a tab's own working_dir is resolved against.
+	return layoutTabs(client, ws, rootTab, rootPane, dir, p.Tabs)
 }
 
 // openProjectAsWorktree creates a git worktree from the project's working
@@ -160,30 +169,96 @@ func isInsideGitWorkTree(dir string) bool {
 	return strings.TrimSpace(string(out)) == "true"
 }
 
+// resolveTabDirs resolves each tab's own working_dir against baseDir and confirms
+// it exists, returning a slice parallel to tabs — an entry is empty where the tab
+// named no directory and simply inherits the workspace's. It runs before any tab
+// is created so a directory missing on this machine fails the whole layout
+// instead of leaving a half-built workspace behind: a project file is shared
+// across machines, and a tab pointed at a folder that is not there should say so
+// rather than quietly open somewhere else.
+func resolveTabDirs(baseDir string, tabs []ProjectTab) ([]string, error) {
+	dirs := make([]string, len(tabs))
+	for i, t := range tabs {
+		dir, err := t.resolvedWorkingDir(baseDir)
+		if err != nil {
+			return nil, fmt.Errorf("tab %q: %w", t.Name, err)
+		}
+		if dir == "" {
+			continue
+		}
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+			return nil, fmt.Errorf("tab %q: working directory does not exist: %s", t.Name, dir)
+		}
+		dirs[i] = dir
+	}
+	return dirs, nil
+}
+
+// reRootPane replaces a tab's root pane with one rooted at dir, returning the new
+// pane's id. A pane's directory is fixed when it is spawned and herdr has no call
+// to change it afterwards, so a first tab that wants its own working_dir cannot
+// reuse the root pane the workspace was created with — it splits off a
+// replacement and closes the original. Only the first tab needs this; every later
+// tab is created with its directory already set.
+func reRootPane(client *herdrClient, paneID, dir string) (string, error) {
+	rooted, err := client.paneSplit(paneID, SplitRight, 0, dir, false)
+	if err != nil {
+		return "", err
+	}
+	// Closing the pane the split came from leaves the replacement filling the tab,
+	// and moves focus onto it.
+	if err := client.closePane(paneID); err != nil {
+		return "", err
+	}
+	return rooted, nil
+}
+
 // layoutTabs lays an ordered list of tabs — each with its panes and optional
 // startup commands — into an existing workspace whose root tab and root pane are
-// rootTab and rootPane. tab[0] reuses the root tab (renamed) and root pane; each
+// rootTab and rootPane. baseDir is the directory that workspace was created in:
+// tabs without a working_dir of their own stay there, and the ones that have it
+// resolve against it. tab[0] reuses the root tab (renamed) and root pane; each
 // later tab is created without focus so the first stays in front while the rest
 // spin up. Within a tab the first pane is the tab's root and each later pane is
 // split off the previous one. Every startup command is run last, once all panes
 // exist, paced to its freshly spawned shell.
-func layoutTabs(client *herdrClient, ws, rootTab, rootPane string, tabs []ProjectTab) error {
+func layoutTabs(client *herdrClient, ws, rootTab, rootPane, baseDir string, tabs []ProjectTab) error {
+	dirs, err := resolveTabDirs(baseDir, tabs)
+	if err != nil {
+		return err
+	}
+
 	// pendingRun pairs a pane with the command it should run once all panes exist.
 	type pendingRun struct {
 		pane    string
 		command string
 	}
 	var runs []pendingRun
-	var err error
 
 	for i, t := range tabs {
+		// Every tab names its directory outright, falling back to the workspace's.
+		// Leaving it out is not the same as passing the workspace's own: herdr opens
+		// a directory-less tab where the *active* pane sits, so one tab that moved
+		// (a re-rooted first tab, below) would otherwise drag every later tab along
+		// with it.
+		dir := dirs[i]
+		if dir == "" {
+			dir = baseDir
+		}
+
 		tabRoot := rootPane
 		if i == 0 {
 			if err = client.tabRename(rootTab, t.Name); err != nil {
 				return fmt.Errorf("rename root tab: %w", err)
 			}
+			if dirs[i] != "" && dirs[i] != baseDir {
+				tabRoot, err = reRootPane(client, rootPane, dirs[i])
+				if err != nil {
+					return fmt.Errorf("open tab %q in %s: %w", t.Name, dirs[i], err)
+				}
+			}
 		} else {
-			_, tabRoot, err = client.tabCreate(ws, t.Name, false)
+			_, tabRoot, err = client.tabCreate(ws, t.Name, dir, false)
 			if err != nil {
 				return fmt.Errorf("create tab %q: %w", t.Name, err)
 			}
@@ -193,7 +268,7 @@ func layoutTabs(client *herdrClient, ws, rootTab, rootPane string, tabs []Projec
 		for j, pane := range t.effectivePanes() {
 			paneID := tabRoot
 			if j > 0 {
-				paneID, err = client.paneSplit(prev, pane.Split, pane.splitRatio(), false)
+				paneID, err = client.paneSplit(prev, pane.Split, pane.splitRatio(), dir, false)
 				if err != nil {
 					return fmt.Errorf("split pane %d in tab %q: %w", j+1, t.Name, err)
 				}

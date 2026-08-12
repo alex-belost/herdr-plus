@@ -23,6 +23,18 @@ command = "lazygit"
 name = "editor"
 command = "spiceedit"
 
+# A tab can open somewhere other than `working_dir` — every pane in it starts
+# there. Absolute, ~ and $VARS all work; a relative path is resolved against the
+# project's `working_dir`.
+[[tabs]]
+name = "nvim config"
+working_dir = "~/.config/nvim"
+command = "nvim ."
+
+[[tabs]]
+name = "scripts"
+working_dir = "./scripts"   # <working_dir>/scripts
+
 # A tab can be split into up to 4 panes. Instead of a single `command`, give it
 # [[tabs.panes]]. Each pane after the first sets `split = "down"` (stacked) or
 # "right" (side by side) — how it splits off the previous pane (default "down").

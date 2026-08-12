@@ -74,6 +74,13 @@ Opening a project fails with "working directory does not exist" when its
 checked at open time, not load time, so the same file can be valid elsewhere. Fix
 the `working_dir` (remember `~` and `$VARS` expand). See [Projects](../projects/).
 
+The same error prefixed with a tab name — `tab "docs": working directory does not
+exist` — is that tab's own `working_dir`. Every tab directory is checked before
+the workspace is laid out, so nothing is built until they all resolve. A relative
+one is resolved against the project's `working_dir` (a worktree layout's against
+the worktree checkout), so check what it lands on before assuming the path is
+wrong.
+
 ## My worktree didn't get its layout
 
 Creating or opening a git worktree gave you a plain workspace instead of your
